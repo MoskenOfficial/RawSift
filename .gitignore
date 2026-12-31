@@ -1,0 +1,26 @@
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build and release outputs
+build/
+build-*/
+dist/
+dist-*/
+*.spec.bak
+
+# Local files
+.env
+.env.*
+*.log
+*.tmp
+*.temp
+Thumbs.db
+Desktop.ini
+.cleanup-backup-*.zip

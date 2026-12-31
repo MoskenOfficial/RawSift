@@ -1,7 +1,10 @@
 # 重要申明
 本项目为免费开源项目，仅供学习、个人使用。
+
 禁止未经许可单独打包、分发、二次售卖。
+
 作者：MoskenOfficial
+
 项目地址：https://github.com/MoskenOfficial/RawSift
 
 

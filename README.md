@@ -1,3 +1,10 @@
+# 重要申明
+本项目为免费开源项目，仅供学习、个人使用。
+禁止未经许可单独打包、分发、二次售卖。
+作者：MoskenOfficial
+项目地址：https://github.com/MoskenOfficial/RawSift
+
+
 # RawSift
 
 这是一款轻量级 Windows 桌面图片查看器，面向摄影图片的查看、筛选与 RAW/JPEG 对比。它不生成转换后的中间图片，图像在内存中以 RGB 数组显示。Fujifilm RAF 保留专用解码路径；DNG 及其他 RAW 通过 rawpy 调用 LibRaw；HEIC/HEIF 通过 pillow-heif 解码；JPEG、PNG、TIFF、BMP、WebP、GIF 由 Qt 图片读取器加载。

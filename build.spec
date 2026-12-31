@@ -1,10 +1,58 @@
 # -*- mode: python ; coding: utf-8 -*-
 """Lightweight onedir PyInstaller build for RawSift on Windows."""
 
+import sys
+import tempfile
 from pathlib import Path
+
 from PyInstaller.utils.hooks import collect_dynamic_libs
 
 project_dir = Path(SPECPATH).resolve()
+sys.path.insert(0, str(project_dir))
+from app import __version__ as APP_VERSION
+
+_version_parts = [
+    int(part) for part in APP_VERSION.split(".") if part.isdigit()
+][:4]
+_version_parts += [0] * (4 - len(_version_parts))
+_version_tuple = tuple(_version_parts)
+_version_file = (
+    Path(tempfile.gettempdir()) / f"RawSift-{APP_VERSION}-version.txt"
+)
+_version_file.write_text(
+    f"""VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers={_version_tuple},
+    prodvers={_version_tuple},
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          '040904B0',
+          [
+            StringStruct('FileDescription', 'RawSift'),
+            StringStruct('FileVersion', '{APP_VERSION}'),
+            StringStruct('InternalName', 'RawSift'),
+            StringStruct('OriginalFilename', 'RawSift.exe'),
+            StringStruct('ProductName', 'RawSift'),
+            StringStruct('ProductVersion', '{APP_VERSION}')
+          ]
+        )
+      ]
+    ),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+""",
+    encoding="utf-8",
+)
 icon_file = project_dir / "app_icon.ico"
 if not icon_file.is_file():
     raise FileNotFoundError(
@@ -88,6 +136,7 @@ exe = EXE(
     console=False,
     disable_windowed_traceback=True,
     icon=str(icon_file),
+    version=str(_version_file),
 )
 collection = COLLECT(
     exe,

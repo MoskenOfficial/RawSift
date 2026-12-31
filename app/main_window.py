@@ -72,7 +72,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app import icons
+from app import __version__, icons
 from app.compare_view import CompareWorkspace, frost_bar_patch
 from app.decode_badge import DecodeBadge
 from app.grid_view import GridViewerWindow, GridWorkspace
@@ -3730,7 +3730,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, compact_home: bool = True) -> None:
         super().__init__()
-        self.setWindowTitle("RawSift")
+        self.setWindowTitle(f"RawSift {__version__}")
         if QApplication.instance() is not None:
             self.setWindowIcon(QApplication.instance().windowIcon())
         self._viewer_window_size = self._initial_window_size()
@@ -4039,7 +4039,7 @@ class MainWindow(QMainWindow):
         self.empty_page = self._build_empty_page()
         self.page_stack.addWidget(self.empty_page)
         self.grid_page = GridWorkspace(
-            chrome_titlebar=HomeTitleBar(), compact_preview=True
+            chrome_titlebar=HomeTitleBar(title=f"RawSift {__version__}"), compact_preview=True
         )
         self.grid_page.back_requested.connect(self._exit_grid_mode)
         self.grid_page.open_requested.connect(self._open_grid_window)
@@ -4093,7 +4093,9 @@ class MainWindow(QMainWindow):
 
         # Custom caption bar for the frameless viewer, matching the home
         # window's shell so every window shares the same rounded outline.
-        self.viewer_titlebar = HomeTitleBar(page)
+        self.viewer_titlebar = HomeTitleBar(
+            page, title=f"RawSift {__version__}"
+        )
         root.addWidget(self.viewer_titlebar)
 
         self.window_glass_highlight = QFrame(page)
@@ -4835,7 +4837,9 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        self.home_titlebar = HomeTitleBar(page)
+        self.home_titlebar = HomeTitleBar(
+            page, title=f"RawSift {__version__}"
+        )
         layout.addWidget(self.home_titlebar)
 
         body = QWidget()

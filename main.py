@@ -7,6 +7,8 @@ from pathlib import Path
 import sys
 import traceback
 
+from app import __version__ as APP_VERSION
+
 APP_USER_MODEL_ID = "RawSift.Desktop"
 APP_NAME = "RawSift"
 
@@ -52,6 +54,11 @@ def _show_startup_error(exc: BaseException) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="RawSift", add_help=False)
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {APP_VERSION}",
+    )
     # A RAW and its same-stem JPEG open side by side in the viewer.
     parser.add_argument(
         "image_path", nargs="*", help="RAW or image file(s) to open"

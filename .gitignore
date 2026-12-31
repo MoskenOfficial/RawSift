@@ -24,3 +24,25 @@ dist-*/
 Thumbs.db
 Desktop.ini
 .cleanup-backup-*.zip
+
+# Archives
+*.zip
+*.7z
+*.rar
+
+# IDE / editor
+.idea/
+.vscode/
+.vs/
+
+# Test and coverage artifacts
+.coverage
+htmlcov/
+.tox/
+
+# Local shortcuts and packaging metadata
+*.lnk
+*.egg-info/
+
+# Runtime logs directory
+logs/

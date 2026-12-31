@@ -47,7 +47,7 @@ from PySide6.QtWidgets import (
     QApplication,
 )
 
-from app import icons
+from app import __version__, icons
 from app.hover_selection import HoverSelection
 from app.warm_tooltip import WarmTooltips
 from app.window_shell import (
@@ -1025,7 +1025,7 @@ class GridViewerWindow(QMainWindow):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("gridViewerWindow")
-        self.setWindowTitle("RawSift · 并排网格")
+        self.setWindowTitle(f"RawSift {__version__} · 并排网格")
         app = QApplication.instance()
         if app is not None:
             self.setWindowIcon(app.windowIcon())
@@ -1041,7 +1041,9 @@ class GridViewerWindow(QMainWindow):
         self.setMinimumSize(QSize(320, 220))
         self._dark_title = False
         self._placed = False
-        self.titlebar = HomeTitleBar(self, title="RawSift · 并排网格")
+        self.titlebar = HomeTitleBar(
+            self, title=f"RawSift {__version__} · 并排网格"
+        )
         self.workspace = GridWorkspace(
             self,
             show_back=False,

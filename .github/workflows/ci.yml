@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Compileall
+        run: |
+          python -m compileall -q app core models workers tests main.py install_association.py tools
+
+      - name: Module import smoke
+        run: |
+          python -c "import app.main_window, app.grid_view, app.compare_view, app.decode_badge, app.hover_selection, app.icons, app.pulse_favorite, app.slide_commit, app.warm_tooltip, app.zoom_control, app.window_shell, core.burst_group, core.exif_reader, core.image_loader, core.raw_decoder, core.sharpness, core.shell_thumbnail, models.image_data, workers.image_load_worker; print('imports ok')"
+
+      - name: Smoke tests
+        run: |
+          python -m unittest discover -s tests -v
+
+  package:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-build.txt
+
+      - name: PyInstaller build check
+        run: |
+          python -m PyInstaller --noconfirm --clean build.spec
+          if (-not (Test-Path -Path "dist\RawSift\RawSift.exe")) {
+            throw "dist\RawSift\RawSift.exe was not produced"
+          }

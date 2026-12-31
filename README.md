@@ -80,11 +80,11 @@ GitHub Actions 配置位于 `.github/workflows/ci.yml`。
 
 ## 许可证
 
-本项目源码采用 MIT License，见 [LICENSE](LICENSE)。第三方依赖许可证与待确认项见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [LICENSES/README.md](LICENSES/README.md)。当前 v1.0.0 仅发布源码，官方二进制 Release 暂缓，原因见第三方声明草稿。
+本项目源码采用 MIT License，见 [LICENSE](LICENSE)。当前仅提供源代码，暂无官方预编译二进制；仓库中的构建说明仅供自行构建参考。第三方依赖许可证与待确认项见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [LICENSES/README.md](LICENSES/README.md)。
 
 ## Windows 桌面打包
 
-打包为不弹出终端的 Windows onedir 应用（首次启动快，不需要解包单文件包）。打包前请先按「启动」一节创建 `.venv` 并安装 `requirements.txt`；以下命令用于本地开发构建验证，当前官方二进制 Release 暂缓（第三方许可证尤其 `pillow-heif`/libx265 的 GPLv2 分发策略待人工确认，见 `THIRD_PARTY_NOTICES.md`）：
+打包为不弹出终端的 Windows onedir 应用（首次启动快，不需要解包单文件包）。当前仅提供源代码，暂无官方预编译二进制；以下命令仅供自行构建参考。打包前请先按「启动」一节创建 `.venv` 并安装 `requirements.txt`。第三方许可证（尤其 `pillow-heif`/libx265 的 GPLv2 分发策略）待人工确认，见 `THIRD_PARTY_NOTICES.md`：
 
 1. 准备 Windows 图标文件 `app_icon.ico`，放在项目根目录。建议包含 16、32、48、256 像素图像。
 2. 安装仅用于构建和快捷方式的依赖（请先完成运行依赖安装）：

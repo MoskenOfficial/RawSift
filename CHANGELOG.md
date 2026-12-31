@@ -21,4 +21,4 @@
 
 ### Known limitations
 - 仅支持 Windows 桌面环境；RAW 相机型号支持取决于随 rawpy 提供的 LibRaw 版本。
-- v1.0.0 当前仅发布源码仓库；官方 Windows 二进制 Release 暂缓，需先完成第三方许可证审查（其中 pillow-heif Windows wheel 捆绑 libx265 GPLv2 的分发策略待人工确认，详见 `THIRD_PARTY_NOTICES.md`）。
+- v1.0.0 为源码发布，当前不提供官方预编译二进制，也不承诺二进制下载；第三方许可证审查（尤其 pillow-heif Windows wheel 捆绑 libx265 GPLv2 的分发策略）与二进制发布策略均待人工确认，详见 `THIRD_PARTY_NOTICES.md`。

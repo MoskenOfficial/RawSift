@@ -21,7 +21,6 @@ from PySide6.QtCore import (
     QMutex,
     QMutexLocker,
     QObject,
-    QPropertyAnimation,
     QRunnable,
     QSettings,
     QThread,
@@ -38,7 +37,7 @@ from PySide6.QtCore import (
     QSizeF,
     Signal,
 )
-from PySide6.QtGui import QAction, QBrush, QColor, QLinearGradient, QRadialGradient, QRegion, QDragEnterEvent, QDropEvent, QFont, QFontMetricsF, QIcon, QImage, QImageReader, QMouseEvent, QPainter, QPainterPath, QPalette, QPen, QPixmap, QResizeEvent, QShowEvent, QWheelEvent
+from PySide6.QtGui import QAction, QBrush, QColor, QLinearGradient, QRegion, QDragEnterEvent, QDropEvent, QFont, QFontMetricsF, QIcon, QImage, QImageReader, QMouseEvent, QPainter, QPainterPath, QPalette, QPen, QPixmap, QResizeEvent, QShowEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -47,12 +46,10 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFrame,
-    QGraphicsDropShadowEffect,
     QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QListView,
     QListWidget,
     QListWidgetItem,
@@ -931,6 +928,44 @@ class ColdOpenPlaceholder(QWidget):
         font.setWeight(QFont.Weight.Medium)
         painter.setFont(font)
         painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "正在读取图像…")
+
+
+class _WindowSwitchOverlay(QWidget):
+    """Freezes the screen with a snapshot while the viewer changes rect.
+
+    Resizing the native window is immediate, but painting and presenting
+    the new layout takes a couple of frames; in between, the compositor
+    shows the old content laid out for the old window at the new rect (the
+    visible "two-step" jump). This always-on-top, transparent-for-input
+    window covers the screen with a grab of what was already on screen, so
+    the window underneath can resize and repaint unnoticed; when the overlay
+    hides, the final frame appears in one step.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            None,
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.WindowTransparentForInput
+            | Qt.WindowType.WindowDoesNotAcceptFocus,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._pixmap: QPixmap | None = None
+
+    def set_snapshot(self, pixmap: QPixmap) -> None:
+        self._pixmap = pixmap
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        if self._pixmap is None or self._pixmap.isNull():
+            return
+        painter = QPainter(self)
+        painter.drawPixmap(0, 0, self._pixmap)
+        painter.end()
 
 
 def _natural_key(text: str):
@@ -3762,8 +3797,11 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self._titlebar_applied = False
         self._placed_once = False
-        self._window_geometry_anim: QPropertyAnimation | None = None
-        self._window_geometry_animating = False
+        # Custom instant maximize state for the frameless viewer.
+        self._window_maximized = False
+        self._window_normal_geometry: QRect | None = None
+        self._window_switching = False
+        self._switch_overlay: _WindowSwitchOverlay | None = None
         self._immersive = False
         self._comparison_active = False
         self._comparison_return_path: Path | None = None
@@ -3954,21 +3992,25 @@ class MainWindow(QMainWindow):
         """Switch between the small launcher window and the full viewer."""
         if compact == self._home_compact:
             return
-        if self._window_geometry_anim is not None:
-            self._window_geometry_anim.stop()
-            self._window_geometry_anim.deleteLater()
-            self._window_geometry_anim = None
+        if self.isMaximized() or self.isFullScreen():
+            self.showNormal()
+        previous_normal = self._window_normal_geometry
+        was_maximized = self._window_maximized
+        self._window_maximized = False
+        self._window_normal_geometry = None
         current_geometry = self.geometry()
-        center = self.frameGeometry().center()
-        # Temporarily relax the viewer minimum, otherwise Qt jumps the compact
-        # window to 860×540 before the geometry animation can start.
-        self.setMinimumSize(self._HOME_MIN_SIZE)
+        center_x = current_geometry.x() + current_geometry.width() / 2.0
+        center_y = current_geometry.y() + current_geometry.height() / 2.0
         if compact:
-            self._viewer_window_size = self.size()
+            self._viewer_window_size = (
+                previous_normal.size()
+                if was_maximized and previous_normal is not None
+                else self.size()
+            )
             self._home_compact = True
             self._apply_home_frame(True)
-            self.setMinimumSize(self._HOME_MIN_SIZE)
             target_size = self._HOME_SIZE
+            minimum = self._HOME_MIN_SIZE
         else:
             was_small = (
                 self.width() <= self._HOME_SIZE.width() + 24
@@ -3977,37 +4019,26 @@ class MainWindow(QMainWindow):
             self._home_compact = False
             self._apply_home_frame(False)
             target_size = self._viewer_window_size if was_small else self.size()
+            minimum = self._VIEWER_MIN_SIZE
+        width, height = target_size.width(), target_size.height()
+        x = round(center_x - width / 2.0)
+        y = round(center_y - height / 2.0)
+        available = self.screen().availableGeometry() if self.screen() else None
+        if available is not None:
+            x = max(available.left(), min(x, available.right() - width + 1))
+            y = max(available.top(), min(y, available.bottom() - height + 1))
+        if compact:
+            # Lower the minimum before shrinking; raise it only after the
+            # viewer has already reached its larger size.
+            self.setMinimumSize(minimum)
+            self.setGeometry(x, y, width, height)
+        else:
+            self.setGeometry(x, y, width, height)
+            self.setMinimumSize(minimum)
         self.show()
         self._sync_resize_grips()
-        available = self.screen().availableGeometry() if self.screen() else None
-        x = center.x() - target_size.width() // 2
-        y = center.y() - target_size.height() // 2
-        if available is not None:
-            x = max(available.left(), min(x, available.right() - target_size.width() + 1))
-            y = max(available.top(), min(y, available.bottom() - target_size.height() + 1))
-        target_geometry = QRect(x, y, target_size.width(), target_size.height())
-        self._window_geometry_animating = True
-        anim = QPropertyAnimation(self, b"geometry", self)
-        anim.setDuration(260)
-        anim.setStartValue(current_geometry)
-        anim.setEndValue(target_geometry)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        anim.finished.connect(lambda current=anim: self._finish_window_geometry_animation(current))
-        self._window_geometry_anim = anim
-        anim.start()
         if not compact:
             QTimer.singleShot(0, self._apply_dark_title_bar)
-
-    def _finish_window_geometry_animation(self, anim: QPropertyAnimation) -> None:
-        if self._window_geometry_anim is not anim:
-            return
-        self._window_geometry_animating = False
-        self._window_geometry_anim = None
-        anim.deleteLater()
-        self.setMinimumSize(
-            self._HOME_MIN_SIZE if self._home_compact else self._VIEWER_MIN_SIZE
-        )
-        self._window_transition_settled()
 
     def _place_window(self) -> None:
         screen = self.screen() or QApplication.primaryScreen()
@@ -4094,7 +4125,9 @@ class MainWindow(QMainWindow):
         # Custom caption bar for the frameless viewer, matching the home
         # window's shell so every window shares the same rounded outline.
         self.viewer_titlebar = HomeTitleBar(
-            page, title=f"RawSift {__version__}"
+            page,
+            title=f"RawSift {__version__}",
+            buttons=("min", "max", "close"),
         )
         root.addWidget(self.viewer_titlebar)
 
@@ -4762,6 +4795,7 @@ class MainWindow(QMainWindow):
         self.format_button.setEnabled(False)
         self.format_button.setToolTip("没有相机 JPEG/RAW 配对文件")
         self.format_button.clicked.connect(self.toggle_paired_file)
+        self.format_button.hide()
         self._refresh_format_arrows()
         self._sync_format_width()
 
@@ -5766,6 +5800,14 @@ class MainWindow(QMainWindow):
         if not paths:
             return
         pair = self._explicit_raw_jpeg_pair(paths)
+        if self._home_compact:
+            # The launcher keeps its own window; the picture opens in a
+            # dedicated viewer window instead of morphing this one.
+            if pair is not None:
+                self._open_pair_in_new_window(pair[0], pair[1])
+            else:
+                self._open_file_in_new_window(str(paths[0]))
+            return
         if pair is not None:
             if self._comparison_active:
                 self._exit_comparison()
@@ -5790,15 +5832,12 @@ class MainWindow(QMainWindow):
         return None
 
     def open_image_path(self, filename: str) -> None:
-        """Load into an empty window; open a new one if this window has an image."""
-        if self._pixmap is None:
-            self.load_file(filename)
-        else:
-            self._open_file_in_new_window(filename)
+        """Open an image in its own viewer window, leaving the launcher alone."""
+        self._open_file_in_new_window(filename)
 
     @staticmethod
-    def _open_file_in_new_window(filename: str) -> None:
-        """Open a selected image in a separate window, leaving this one alone."""
+    def _create_viewer_window() -> "MainWindow":
+        """Build and register a standalone viewer window."""
         window = MainWindow(compact_home=False)
         window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         window_id = id(window)
@@ -5806,8 +5845,21 @@ class MainWindow(QMainWindow):
         window.destroyed.connect(
             lambda _obj=None, key=window_id: _OPEN_WINDOWS.pop(key, None)
         )
+        return window
+
+    @staticmethod
+    def _open_file_in_new_window(filename: str) -> None:
+        """Open a selected image in a separate window, leaving this one alone."""
+        window = MainWindow._create_viewer_window()
         window.show()
         window.load_file(filename)
+
+    @staticmethod
+    def _open_pair_in_new_window(raw_path: Path, jpeg_path: Path) -> None:
+        """Compare a RAW/JPEG pair in a separate window."""
+        window = MainWindow._create_viewer_window()
+        window.show()
+        window._enter_pair_comparison(raw_path, jpeg_path)
 
     def load_file(self, filename: str) -> None:
         if not is_supported_image(filename):
@@ -5849,6 +5901,7 @@ class MainWindow(QMainWindow):
             self._pending_load_path = None
             self._cache_loaded_image(cached)
             self._current_path = requested_path
+            self._sync_format_button_visibility(requested_path)
             self.image_stage.hide_decode_badge()
             self._reset_view_for_new_target()
             self._refresh_folder_list(requested_path)
@@ -5863,6 +5916,7 @@ class MainWindow(QMainWindow):
             self._pending_load_path = None
             self._cache_loaded_image(neighbor)
             self._current_path = requested_path
+            self._sync_format_button_visibility(requested_path)
             self.image_stage.hide_decode_badge()
             self._reset_view_for_new_target()
             self._refresh_folder_list(requested_path)
@@ -5885,6 +5939,7 @@ class MainWindow(QMainWindow):
             self._current_path = requested_path
             self._loaded = None
             self._paired_path = None
+            self._sync_format_button_visibility(requested_path)
             self._set_pair_control_enabled(False)
             self._set_footer_loading()
             self._set_zoom_controls_enabled(False)
@@ -5926,6 +5981,7 @@ class MainWindow(QMainWindow):
         self._paired_path = None
         self._set_pair_control_enabled(False)
         self._current_path = Path(filename).expanduser().resolve()
+        self._sync_format_button_visibility(self._current_path)
         self._refresh_folder_list(self._current_path)
         self.filename_label.setText(self._current_path.name)
         self.index_label.setText("正在读取…")
@@ -7669,9 +7725,17 @@ class MainWindow(QMainWindow):
         self._refresh_format_arrows()
         self._pair_action.setEnabled(enabled and not self._decode_actions_dimmed)
 
+    def _sync_format_button_visibility(self, path: Path) -> None:
+        """Show the RAW/JPG swap pill only for RAW and JPEG files."""
+        suffix = path.suffix.lower()
+        visible = suffix in RAW_EXTENSIONS or suffix in JPEG_EXTENSIONS
+        if visible != (not self.format_button.isHidden()):
+            self.format_button.setVisible(visible)
+
     def _update_pair_control(self, loaded: LoadedImage) -> None:
         is_raw = loaded.is_raw
         is_jpeg = loaded.path.suffix.lower() in JPEG_EXTENSIONS
+        self._sync_format_button_visibility(loaded.path)
         paired = loaded.paired_path
         has_format_pair = paired is not None and (
             (is_raw and paired.suffix.lower() in JPEG_EXTENSIONS)
@@ -8333,6 +8397,96 @@ class MainWindow(QMainWindow):
         self.favorite_button.setEnabled(enabled)
         self.fullscreen_button.setEnabled(enabled)
 
+    def _toggle_window_maximized(self) -> None:
+        """Switch the viewer between its normal rect and the screen area.
+
+        The switch is made visually atomic with a snapshot overlay: the
+        current screen is captured and frozen on top, the window is moved,
+        resized and fully repainted underneath, and only then is the final
+        frame revealed. Without the overlay the compositor briefly shows the
+        old content laid out in the new rect while the new frame is painted,
+        which reads as the window resizing in two steps.
+        """
+        if self._home_compact or self._window_switching:
+            return
+        if self._window_maximized:
+            target = self._window_normal_geometry
+            if target is None or target.width() < 120 or target.height() < 120:
+                target = QRect(self.geometry())
+                target.setSize(self._viewer_window_size)
+                target.moveCenter(self.geometry().center())
+            target = QRect(target)
+            maximizing = False
+        else:
+            screen = self.screen() or QApplication.primaryScreen()
+            if screen is None:
+                return
+            target = QRect(screen.availableGeometry())
+            maximizing = True
+        self._window_switching = True
+        overlay = self._freeze_screen_for_switch()
+        try:
+            if maximizing:
+                self._window_normal_geometry = QRect(self.geometry())
+                self._window_maximized = True
+            else:
+                self._window_maximized = False
+                self._window_normal_geometry = None
+            self.setGeometry(target)
+            self._sync_resize_grips()
+            for bar in self.findChildren(HomeTitleBar):
+                bar.update()
+            self.update()
+            # Paint and flush the final frame synchronously while the
+            # snapshot still hides the window underneath.
+            self.repaint()
+            if overlay is not None:
+                self._release_switch_overlay(overlay)
+        finally:
+            if overlay is not None:
+                overlay.hide()
+            self._window_switching = False
+
+    def _freeze_screen_for_switch(self) -> _WindowSwitchOverlay | None:
+        """Cover the screen with a snapshot of what is currently shown."""
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return None
+        try:
+            pixmap = screen.grabWindow(0)
+        except Exception:
+            return None
+        if pixmap is None or pixmap.isNull():
+            return None
+        overlay = self._switch_overlay
+        if overlay is None:
+            overlay = _WindowSwitchOverlay()
+            self._switch_overlay = overlay
+        overlay.set_snapshot(pixmap)
+        overlay.setGeometry(screen.geometry())
+        overlay.show()
+        overlay.raise_()
+        # Force the platform window to exist and present the snapshot before
+        # the real window is touched underneath.
+        overlay.winId()
+        overlay.repaint()
+        QApplication.processEvents()
+        return overlay
+
+    @staticmethod
+    def _release_switch_overlay(overlay: _WindowSwitchOverlay) -> None:
+        """Reveal the already-painted window, then park the overlay blank.
+
+        Clearing the snapshot and flushing makes the overlay transparent,
+        which reveals the final frame underneath in the same step; parking
+        it blank ensures the next show() never flashes a stale snapshot
+        before the fresh one is painted.
+        """
+        QApplication.processEvents()
+        overlay.set_snapshot(QPixmap())
+        overlay.repaint()
+        QApplication.processEvents()
+
     def _toggle_fullscreen(self) -> None:
         # The compare workspace owns the whole window already.
         if self._comparison_active:
@@ -8902,19 +9056,6 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         self._apply_resize_layout()
 
-    def _window_transition_settled(self) -> None:
-        """Finish layout and gently refit the photo after the shell settles."""
-        self._window_geometry_animating = True
-        self._apply_resize_layout()
-        self._window_geometry_animating = False
-        if self._pixmap is not None and self._manual_zoom is None:
-            self._animate_zoom(
-                self._fit_scale(),
-                None,
-                recenter=True,
-                duration=190,
-            )
-
     def _apply_resize_layout(self) -> None:
         self._sync_resize_grips()
         self._rebalance_footer_layout()
@@ -8928,8 +9069,6 @@ class MainWindow(QMainWindow):
             self._fit_side_card_heights()
         self._update_right_host_mask()
         if (
-            not self._window_geometry_animating
-            and
             self._pixmap is not None
             and self._manual_zoom is None
             and not self._comparison_active
@@ -8944,6 +9083,10 @@ class MainWindow(QMainWindow):
             self._render_image()
 
     def closeEvent(self, event) -> None:
+        if self._switch_overlay is not None:
+            self._switch_overlay.hide()
+            self._switch_overlay.deleteLater()
+            self._switch_overlay = None
         self.compare_workspace.shutdown()
         self.compare_workspace.clear()
         self.grid_page.shutdown()

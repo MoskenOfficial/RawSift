@@ -42,7 +42,6 @@ from app.hover_selection import HoverSelection
 from app.warm_tooltip import WarmTooltips
 from app.window_shell import clip_painter_to_window
 from core.exif_reader import (
-    exposure_offset_ev,
     format_shutter,
     read_exif_summary,
     white_balance_label,
@@ -478,9 +477,10 @@ class CompareWorkspace(QWidget):
         self.body.setObjectName("compareBody")
         self.body.setStyleSheet("QWidget#compareBody { background: transparent; }")
         # Thin, identical left / middle / right borders around the two
-        # pictures (matches the toolbar's 8 px rail).
+        # pictures plus an 8 px bottom rail so the rounded bottom edge keeps
+        # its outline (matches the grid workspace and the toolbar's 8 px rail).
         body_layout = QHBoxLayout(self.body)
-        body_layout.setContentsMargins(8, 0, 8, 0)
+        body_layout.setContentsMargins(8, 0, 8, 8)
         body_layout.setSpacing(8)
         self._canvases = [_ImageCanvas(self.body), _ImageCanvas(self.body)]
         for index, canvas in enumerate(self._canvases):
@@ -622,19 +622,30 @@ class CompareWorkspace(QWidget):
         self._refresh_glass()
 
     def _update_diff_hint(self, raw_path: Path, jpeg_path: Path) -> None:
-        """EXIF-only exposure / white-balance difference between the pair."""
+        """EXIF-only exposure compensation / white-balance status of the pair."""
         raw = read_exif_summary(raw_path)
         jpeg = read_exif_summary(jpeg_path)
-        ev = exposure_offset_ev(raw, jpeg)
-        if ev is None:
-            ev_text = "曝光 —"
-            differs = False
-        elif abs(ev) < 0.005:
-            ev_text = "曝光 0.00 EV"
-            differs = False
+        bias_raw = raw.exposure_bias if raw is not None else None
+        bias_jpeg = jpeg.exposure_bias if jpeg is not None else None
+
+        def format_bias(value: float) -> str:
+            return "0 EV" if abs(value) < 0.005 else f"{value:+g} EV"
+
+        differs = False
+        if bias_raw is None and bias_jpeg is None:
+            ev_text = "曝光补偿 —"
+        elif bias_raw is not None and bias_jpeg is not None:
+            if abs(bias_raw - bias_jpeg) < 0.005:
+                ev_text = f"曝光补偿 {format_bias(bias_raw)}"
+            else:
+                ev_text = (
+                    f"曝光补偿 {format_bias(bias_raw)} → "
+                    f"{format_bias(bias_jpeg)}"
+                )
+                differs = True
         else:
-            ev_text = f"曝光 {ev:+.2f} EV"
-            differs = True
+            bias = bias_raw if bias_raw is not None else bias_jpeg
+            ev_text = f"曝光补偿 {format_bias(bias)}"
         wb_raw = white_balance_label(raw)
         wb_jpeg = white_balance_label(jpeg)
         if wb_raw is None or wb_jpeg is None:
@@ -645,24 +656,30 @@ class CompareWorkspace(QWidget):
             wb_text = f"白平衡 {wb_raw} → {wb_jpeg}"
             differs = True
         self.diff_label.setText(f"{ev_text} · {wb_text}")
-        # Highlight exposure / white-balance differences with the app's home
-        # primary-button blue instead of a separate gold accent.
+        # Highlight exposure-compensation / white-balance differences with the
+        # app's home primary-button blue instead of a separate gold accent.
         self.diff_label.setStyleSheet(
             ("color:#4476FB;" if differs else "color:#7E8695;")
             + " font-size:11px; padding-left:14px;"
         )
+
         def describe(name: str, summary) -> str:
             if summary is None:
                 return f"{name}: 未读取到 EXIF"
-            bias = summary.exposure_bias
-            bias_text = "" if bias is None else f"  EV {bias:+g}"
-            return (
-                f"{name}: {format_shutter(summary.exposure_time)} · "
-                f"f/{summary.f_number:g} · ISO {summary.iso:g}{bias_text} · "
-                f"白平衡 {white_balance_label(summary) or '—'}"
-            ) if (
-                summary.exposure_time and summary.f_number and summary.iso
-            ) else f"{name}: 白平衡 {white_balance_label(summary) or '—'}"
+            parts: list[str] = []
+            if summary.exposure_time:
+                parts.append(format_shutter(summary.exposure_time))
+            if summary.f_number:
+                parts.append(f"f/{summary.f_number:g}")
+            if summary.iso:
+                parts.append(f"ISO {summary.iso:g}")
+            if summary.exposure_bias is not None:
+                parts.append(f"曝光补偿 {format_bias(summary.exposure_bias)}")
+            white_balance = white_balance_label(summary)
+            if white_balance:
+                parts.append(f"白平衡 {white_balance}")
+            return f"{name}: " + (" · ".join(parts) if parts else "未读取到 EXIF")
+
         self.diff_label.setToolTip(
             describe("RAW", raw) + "\n" + describe("JPEG", jpeg)
         )

@@ -9,7 +9,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import math
 import struct
 
 from models.image_data import HEIF_EXTENSIONS
@@ -311,28 +310,6 @@ def read_capture_time(path: str | Path) -> float | None:
     """EXIF capture timestamp in epoch seconds, or None when unavailable."""
     summary = read_exif_summary(path)
     return summary.capture_time if summary is not None else None
-
-
-def _exposure_measure(summary: ExifSummary | None) -> float | None:
-    if summary is None:
-        return None
-    if not summary.exposure_time or not summary.f_number or not summary.iso:
-        return None
-    bias = summary.exposure_bias or 0.0
-    return math.log2(
-        summary.iso * summary.exposure_time / (summary.f_number * summary.f_number)
-    ) + bias
-
-
-def exposure_offset_ev(
-    raw: ExifSummary | None, jpeg: ExifSummary | None
-) -> float | None:
-    """Exposure difference (RAW minus JPEG) in stops."""
-    left = _exposure_measure(raw)
-    right = _exposure_measure(jpeg)
-    if left is None or right is None:
-        return None
-    return left - right
 
 
 def format_shutter(seconds: float | None) -> str:

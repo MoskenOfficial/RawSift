@@ -85,12 +85,21 @@ def squircle_path(
     return path
 
 
+def window_is_maximized(window: QWidget) -> bool:
+    """True for native maximized/fullscreen or the custom maximize state."""
+    return (
+        window.isMaximized()
+        or window.isFullScreen()
+        or bool(getattr(window, "_window_maximized", False))
+    )
+
+
 def window_surface_path(window: QWidget, rect: QRectF | None = None) -> QPainterPath:
     """Window silhouette (squircle or circular arc, square when maximized)."""
     if rect is None:
         rect = QRectF(window.rect())
     path = QPainterPath()
-    if window.isMaximized() or window.isFullScreen():
+    if window_is_maximized(window):
         path.addRect(rect)
         return path
     style = getattr(window, "_window_corner_style", "squircle")
@@ -128,7 +137,7 @@ class SquircleFrame(QFrame):
 def clip_painter_to_window(painter: QPainter, widget: QWidget) -> None:
     """Clip a child widget's painting to the window's rounded outline."""
     window = widget.window()
-    if window is None or window.isMaximized() or window.isFullScreen():
+    if window is None or window_is_maximized(window):
         return
     path = window_surface_path(window)
     offset = widget.mapTo(window, QPoint(0, 0))
@@ -182,7 +191,7 @@ def sync_resize_grips(
         return
     width = window.width()
     height = window.height()
-    hidden = window.isMaximized() or window.isFullScreen()
+    hidden = window_is_maximized(window)
     # Keep the side grips clear of the caption buttons in the title bar.
     top = max(grip, int(WINDOW_TITLEBAR_HEIGHT))
     for widget, name in grips:
@@ -281,7 +290,7 @@ class HomeTitleBar(QWidget):
             self._title,
         )
         window = self.window()
-        maximized = window.isMaximized() or window.isFullScreen()
+        maximized = window_is_maximized(window)
         if not maximized:
             # Clip caption-button highlights to the window's own rounded
             # outline so a full-cell hover reads exactly like the native
@@ -318,6 +327,29 @@ class HomeTitleBar(QWidget):
             cy = rect.center().y()
             if name == "min":
                 painter.drawLine(QPointF(cx - 5.0, cy), QPointF(cx + 5.0, cy))
+            elif name == "max":
+                if maximized:
+                    # Restore-down: a solid front square with the back square
+                    # peeking out as a clean L along its top and left edges.
+                    painter.drawRect(QRectF(cx - 1.5, cy - 2.5, 8.0, 8.0))
+                    painter.drawLine(
+                        QPointF(cx - 4.5, cy - 5.5),
+                        QPointF(cx + 3.5, cy - 5.5),
+                    )
+                    painter.drawLine(
+                        QPointF(cx - 4.5, cy - 5.5),
+                        QPointF(cx - 4.5, cy + 2.5),
+                    )
+                    painter.drawLine(
+                        QPointF(cx + 3.5, cy - 5.5),
+                        QPointF(cx + 3.5, cy - 2.5),
+                    )
+                    painter.drawLine(
+                        QPointF(cx - 4.5, cy + 2.5),
+                        QPointF(cx - 1.5, cy + 2.5),
+                    )
+                else:
+                    painter.drawRect(QRectF(cx - 4.5, cy - 4.5, 9.0, 9.0))
             elif name == "close":
                 painter.drawLine(
                     QPointF(cx - 5.0, cy - 5.0), QPointF(cx + 5.0, cy + 5.0)
@@ -359,12 +391,25 @@ class HomeTitleBar(QWidget):
             if self._button_at(event.position().toPoint()) == pressed:
                 if pressed == "min":
                     self.window().showMinimized()
+                elif pressed == "max":
+                    self._toggle_maximize()
                 else:
                     self.window().close()
             self.update()
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def _toggle_maximize(self) -> None:
+        window = self.window()
+        custom_toggle = getattr(window, "_toggle_window_maximized", None)
+        if callable(custom_toggle):
+            custom_toggle()
+            return
+        if window.isMaximized() or window.isFullScreen():
+            window.showNormal()
+        else:
+            window.showMaximized()
 
     def mouseMoveEvent(self, event) -> None:
         if (
@@ -387,6 +432,8 @@ class HomeTitleBar(QWidget):
             event.button() == Qt.MouseButton.LeftButton
             and self._button_at(event.position().toPoint()) is None
         ):
+            if "max" in self._buttons:
+                self._toggle_maximize()
             event.accept()
             return
         super().mouseDoubleClickEvent(event)

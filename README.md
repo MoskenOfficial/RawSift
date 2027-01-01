@@ -63,7 +63,7 @@ RAW 状态栏会显示文件格式和 LibRaw 输出色彩空间。RAW 像素以 
 
 ## 版本
 
-版本号唯一来源为 `app/__init__.py` 中的 `__version__`（当前为 `1.0.0`）。窗口标题、`main.py --version` 与 `build.spec` 构建元数据均引用该值，`CHANGELOG.md` 记录对应版本变化。
+版本号唯一来源为 `app/__init__.py` 中的 `__version__`（当前为 `1.0.1`）。窗口标题、`main.py --version` 与 `build.spec` 构建元数据均引用该值，`CHANGELOG.md` 记录对应版本变化。
 
 ## 测试
 
